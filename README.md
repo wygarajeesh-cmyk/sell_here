@@ -1,4 +1,4 @@
-# ShopEase
+# Klozo
 
 A clean, modern, responsive online shopping storefront built with **React**, **TypeScript**, and **Tailwind CSS**, featuring prices in Indian Rupees (`₹`).
 
