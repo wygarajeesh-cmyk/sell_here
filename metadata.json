@@ -1,0 +1,6 @@
+{
+  "name": "ShopEase",
+  "description": "A clean, fast modern online store for Electronics, Fashion, Home, and Beauty essentials priced in Indian Rupees (₹).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

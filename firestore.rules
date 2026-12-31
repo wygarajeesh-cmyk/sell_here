@@ -1,0 +1,90 @@
+rules_version = '2';
+
+// ShopEase reference Firestore security rules.
+// Apply these when connecting a Firebase project (see README.md).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'brand', 'category', 'price', 'stock', 'description'])
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 140
+        && data.brand is string && data.brand.size() >= 2 && data.brand.size() <= 80
+        && data.category in ['Electronics', 'Fashion', 'Home', 'Beauty']
+        && data.price is number && data.price > 0
+        && data.stock is int && data.stock >= 0
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['userId', 'userEmail', 'items', 'subtotal', 'shippingFee', 'total', 'paymentMethod', 'status', 'shippingAddress', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 50
+        && data.subtotal is number && data.subtotal > 0
+        && data.shippingFee is number && data.shippingFee >= 0
+        && data.total == data.subtotal + data.shippingFee
+        && data.paymentMethod in ['cod', 'demo_online']
+        && data.status in ['Placed', 'Confirmed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'];
+    }
+
+    // Approved admin registry (managed exclusively in Firebase Console)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
+    // Public catalog products; only approved admins may mutate
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(productId) && isValidProduct(request.resource.data);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Orders: users can only read their own orders; admins can read and update status
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(orderId) && isValidOrder(request.resource.data)
+        && request.resource.data.status == 'Placed'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(orderId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Private user wishlists and profile preferences
+    match /users/{userId} {
+      allow get, create, update: if isVerified() && request.auth.uid == userId && isValidId(userId);
+      allow list, delete: if false;
+    }
+  }
+}
